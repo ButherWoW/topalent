@@ -9,7 +9,8 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import ImageTk
 
 from topalent.printing import PrintError, default_printer, list_printers, print_ribbon
-from topalent.render import DESIGNS, INK_COLORS, RIBBON_COLORS, Ribbon, colorize, render
+from topalent.render import (DESIGNS, EMPTY_EMBLEM, INK_COLORS, NO_EMBLEM, RIBBON_COLORS, Ribbon,
+                             colorize, list_clipart, render)
 
 APP = "TopaLent"
 SETTINGS = os.path.join(os.path.expanduser("~"), ".topalent.json")
@@ -43,6 +44,7 @@ DEFAULTS = {
     "length_mm": 2000, "width_mm": 100, "design": "Венок с крестом",
     "ribbon": "Белая", "ink": "Чёрный", "printer": "", "method": "driver",
     "flip": False, "upper": True, "density": 10, "speed": 3,
+    "emblem": NO_EMBLEM, "mirror": True,
 }
 
 
@@ -62,7 +64,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"{APP} — траурные ленты")
-        self.geometry("1280x640")
+        self.geometry("1400x680")
         self.minsize(1000, 560)
         self.s = load_settings()
         self._job = None
@@ -112,6 +114,19 @@ class App(tk.Tk):
         for name in DESIGNS:
             ttk.Radiobutton(des, text=name, value=name, variable=self.design,
                             command=self._schedule).pack(anchor="w", pady=1)
+
+        emb = ttk.LabelFrame(mid, text=" Картинка по краям ", padding=10)
+        emb.pack(side="left", fill="y", padx=(10, 0))
+        clips = list_clipart()
+        self.emblem_values = [NO_EMBLEM, EMPTY_EMBLEM] + [f"{c}/{n}" for c, ns in clips.items() for n in ns]
+        self.emblem = tk.StringVar(value=self.s["emblem"] if self.s["emblem"] in self.emblem_values else NO_EMBLEM)
+        ttk.Combobox(emb, textvariable=self.emblem, values=self.emblem_values, state="readonly",
+                     width=30, height=25).pack(anchor="w")
+        self.mirror = tk.BooleanVar(value=self.s["mirror"])
+        ttk.Checkbutton(emb, text="Справа зеркально", variable=self.mirror,
+                        command=self._schedule).pack(anchor="w", pady=(6, 0))
+        ttk.Label(emb, text="Свои картинки: папка «Картинки»\nрядом с программой", foreground="#666").pack(anchor="w", pady=(8, 0))
+        self.emblem.trace_add("write", lambda *_: self._schedule())
 
         col = ttk.LabelFrame(mid, text=" Лента и краска ", padding=10)
         col.pack(side="left", fill="y", padx=10)
@@ -187,7 +202,8 @@ class App(tk.Tk):
         if self.upper.get():
             l, r = l.upper(), r.upper()
         return Ribbon(l, r, self._num(self.length, 2000, 300, 2200),
-                      self._num(self.width, 100, 40, 104), dpi)
+                      self._num(self.width, 100, 40, 104), dpi,
+                      emblem=self.emblem.get(), mirror=self.mirror.get())
 
     def _schedule(self):
         if self._job:
@@ -225,7 +241,7 @@ class App(tk.Tk):
         self.s.update({
             "design": self.design.get(), "ribbon": self.ribbon.get(), "ink": self.ink.get(),
             "printer": self.printer.get(), "method": self.method.get(), "flip": self.flip.get(),
-            "upper": self.upper.get(),
+            "upper": self.upper.get(), "emblem": self.emblem.get(), "mirror": self.mirror.get(),
             "length_mm": self._num(self.length, 2000, 300, 2200),
             "width_mm": self._num(self.width, 100, 40, 104),
         })

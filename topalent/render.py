@@ -43,6 +43,14 @@ INK_COLORS = {             # цвет риббона (краски)
 }
 
 
+CLIPART_DIR = os.path.join(_root(), "clipart")
+# свои картинки: папка «Картинки» рядом с TopaLent.exe (подпапки = категории, файлы PNG)
+USER_CLIPART_DIR = os.path.join(
+    os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else _root(), "Картинки")
+NO_EMBLEM = "— как в дизайне —"
+EMPTY_EMBLEM = "— без картинки —"
+
+
 @dataclass
 class Ribbon:
     left: str
@@ -50,6 +58,73 @@ class Ribbon:
     length_mm: float = 2000
     width_mm: float = 100
     dpi: float = 203
+    emblem: str = NO_EMBLEM      # "Категория/Название" из clipart/
+    mirror: bool = True          # отзеркалить картинку справа
+
+
+def list_clipart():
+    """{'Категория': ['Название', ...]}"""
+    out = {}
+    for base in (CLIPART_DIR, USER_CLIPART_DIR):
+        if not os.path.isdir(base):
+            continue
+        for cat in sorted(os.listdir(base)):
+            p = os.path.join(base, cat)
+            if os.path.isdir(p):
+                names = out.setdefault(cat, [])
+                for f in os.listdir(p):
+                    if f.lower().endswith((".png", ".jpg", ".jpeg")) and f.rsplit(".", 1)[0] not in names:
+                        names.append(f.rsplit(".", 1)[0])
+                names.sort()
+    return out
+
+
+def _clip_path(key):
+    for base in (USER_CLIPART_DIR, CLIPART_DIR):
+        for ext in (".png", ".jpg", ".jpeg", ".PNG", ".JPG"):
+            p = os.path.join(base, key + ext)
+            if os.path.exists(p):
+                return p
+    raise FileNotFoundError(key)
+
+
+_clip_cache = {}
+
+
+def clipart_mask(key):
+    if key not in _clip_cache:
+        im = Image.open(_clip_path(key))
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+            bg.alpha_composite(im)
+            im = bg
+        g = im.convert("L").point(lambda v: 0 if v < 160 else 255)
+        bb = Image.eval(g, lambda v: 255 - v).getbbox()
+        _clip_cache[key] = g.crop(bb) if bb else g
+    return _clip_cache[key]
+
+
+def place_emblems(img, d, rb, xs, cy, h, default):
+    """Нарисовать символы по краям: свой из дизайна или картинку из библиотеки."""
+    if rb.emblem == EMPTY_EMBLEM:
+        return
+    if rb.emblem in (None, "", NO_EMBLEM):
+        for x in xs:
+            default(d, x, cy, h)
+        return
+    src = clipart_mask(rb.emblem)
+    hh = int(h * 1.05)
+    ww = max(1, int(src.width * hh / src.height))
+    if ww > h * 1.6:  # широкие картинки (храмы) ограничиваем по ширине
+        ww = int(h * 1.6)
+        hh = max(1, int(src.height * ww / src.width))
+    m = src.resize((ww, hh), Image.LANCZOS)
+    ink = Image.new("L", m.size, INK)
+    for i, x in enumerate(xs):
+        mm = m.transpose(Image.FLIP_LEFT_RIGHT) if (rb.mirror and i == len(xs) - 1 and len(xs) > 1) else m
+        alpha = Image.eval(mm, lambda v: 255 - v)
+        img.paste(ink, (int(x - ww / 2), int(cy - hh / 2)), alpha)
 
 
 # --- шрифты ------------------------------------------------------------------
@@ -220,8 +295,7 @@ def d_klassika(rb):
     d.rectangle([p, p, W - p, H - p], outline=INK, width=_lw(H, 0.01))
     q = p + H * 0.028
     d.rectangle([q, q, W - q, H - q], outline=INK, width=_lw(H, 0.004))
-    for x in (H * 0.6, W - H * 0.6):
-        ortho_cross(d, x, H / 2, H * 0.62)
+    place_emblems(img, d, rb, (H * 0.6, W - H * 0.6), H / 2, H * 0.62, ortho_cross)
     cl, cr, mw = _halves(W, H, H * 1.2)
     f = fit_pair(d, (rb.left, rb.right), "Triodion-Regular.ttf", mw, H * 0.52)
     for c, t in ((cl, rb.left), (cr, rb.right)):
@@ -233,8 +307,7 @@ def d_strogaya(rb):
     img, d, W, H = _canvas(rb)
     for y, k in ((0.1, 0.008), (0.9, 0.008), (0.14, 0.003), (0.86, 0.003)):
         d.line([0, H * y, W, H * y], fill=INK, width=_lw(H, k))
-    for x in (H * 0.6, W - H * 0.6):
-        ortho_cross(d, x, H / 2, H * 0.56)
+    place_emblems(img, d, rb, (H * 0.6, W - H * 0.6), H / 2, H * 0.56, ortho_cross)
     cl, cr, mw = _halves(W, H, H * 1.2)
     sp = H * 0.036
     f = fit_pair(d, (rb.left, rb.right), "RuslanDisplay-Regular.ttf", mw, H * 0.42, spacing=sp)
@@ -268,8 +341,7 @@ def d_ornament(rb):
             diamond(d, x, y, r)
             d.ellipse([x + step / 2 - dot, y - dot, x + step / 2 + dot, y + dot], fill=INK)
         x += step
-    for x in (H * 0.6, W - H * 0.6):
-        ortho_cross(d, x, H / 2, H * 0.5)
+    place_emblems(img, d, rb, (H * 0.6, W - H * 0.6), H / 2, H * 0.5, ortho_cross)
     cl, cr, mw = _halves(W, H, H * 1.2)
     sp = H * 0.015
     f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.4, spacing=sp)
@@ -282,8 +354,8 @@ def d_svecha(rb):
     img, d, W, H = _canvas(rb)
     d.rectangle([0, 0, W, H * 0.06], fill=INK)
     d.rectangle([0, H * 0.94, W, H], fill=INK)
-    for x in (H * 0.55, W - H * 0.55):
-        candle(d, x, H * 0.55, H * 0.66)
+    place_emblems(img, d, rb, (H * 0.55, W - H * 0.55), H * 0.52, H * 0.66,
+                  lambda d_, x, cy, h: candle(d_, x, cy + h * 0.05, h))
     cl, cr, mw = _halves(W, H, H * 1.1)
     f = fit_pair(d, (rb.left, rb.right), "YesevaOne-Regular.ttf", mw, H * 0.44)
     for c, t in ((cl, rb.left), (cr, rb.right)):
@@ -293,8 +365,7 @@ def d_svecha(rb):
 
 def d_venok(rb):
     img, d, W, H = _canvas(rb)
-    for x in (H * 0.6, W - H * 0.6):
-        wreath_cross(d, x, H / 2, H * 0.8)
+    place_emblems(img, d, rb, (H * 0.6, W - H * 0.6), H / 2, H * 0.8, wreath_cross)
     cl, cr, mw = _halves(W, H, H * 1.3)
     f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.5)
     for c, t in ((cl, rb.left), (cr, rb.right)):
@@ -310,8 +381,8 @@ def d_minimal(rb):
     for c, t in ((cl, rb.left), (cr, rb.right)):
         draw_text(d, c, H / 2, t, f, sp)
     lw = _lw(H, 0.005)
-    d.line([H * 0.3, H * 0.2, H * 0.3, H * 0.8], fill=INK, width=lw)
-    d.line([W - H * 0.3, H * 0.2, W - H * 0.3, H * 0.8], fill=INK, width=lw)
+    place_emblems(img, d, rb, (H * 0.3, W - H * 0.3), H / 2, H * 0.6,
+                  lambda d_, x, cy, h: d_.line([x, cy - h / 2, x, cy + h / 2], fill=INK, width=lw))
     for x in (W / 2 - H * 0.2, W / 2 + H * 0.2):
         diamond(d, x, H / 2, H * 0.06)
     return img
@@ -321,8 +392,7 @@ def d_musulman(rb):
     img, d, W, H = _canvas(rb)
     for y, k in ((0.1, 0.006), (0.9, 0.006)):
         d.line([0, H * y, W, H * y], fill=INK, width=_lw(H, k))
-    for x in (H * 0.65, W - H * 0.65):
-        crescent(d, x, H / 2, H * 0.7)
+    place_emblems(img, d, rb, (H * 0.65, W - H * 0.65), H / 2, H * 0.7, crescent)
     cl, cr, mw = _halves(W, H, H * 1.3)
     f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.46)
     for c, t in ((cl, rb.left), (cr, rb.right)):
@@ -332,11 +402,12 @@ def d_musulman(rb):
 
 def d_voennaya(rb):
     img, d, W, H = _canvas(rb)
-    for x in (H * 0.6, W - H * 0.6):
-        star(d, x, H * 0.52, H * 0.36)
-        r = H * 0.36
-        d.ellipse([x - r * 1.15, H * 0.52 - r * 1.15, x + r * 1.15, H * 0.52 + r * 1.15],
-                  outline=INK, width=_lw(H, 0.012))
+    def star_ring(d_, x, cy, h):
+        r = h * 0.5
+        star(d_, x, cy, r)
+        d_.ellipse([x - r * 1.15, cy - r * 1.15, x + r * 1.15, cy + r * 1.15],
+                   outline=INK, width=_lw(H, 0.012))
+    place_emblems(img, d, rb, (H * 0.6, W - H * 0.6), H * 0.52, H * 0.72, star_ring)
     cl, cr, mw = _halves(W, H, H * 1.3)
     sp = H * 0.02
     f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.46, spacing=sp)

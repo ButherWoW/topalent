@@ -50,7 +50,7 @@ def default_printer():
 
 def _bitmap_for_feed(design, rb: Ribbon, dpi, flip=False):
     """Лента ориентирована вдоль подачи: ширина = поперёк головки."""
-    mask = render(design, Ribbon(rb.left, rb.right, rb.length_mm, rb.width_mm, dpi))
+    mask = render(design, Ribbon(rb.left, rb.right, rb.length_mm, rb.width_mm, dpi, rb.emblem, rb.mirror))
     # длинная сторона идёт вдоль подачи бумаги -> поворот на 90°
     mask = mask.rotate(-90 if not flip else 90, expand=True)
     return mask
