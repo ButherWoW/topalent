@@ -30,6 +30,10 @@ RIBBON_COLORS = {          # цвет атласной ленты
     "Красная": (170, 25, 30),
     "Синяя": (25, 45, 110),
     "Зелёная": (25, 80, 45),
+    "Черничная": (60, 30, 70),
+    # полосатые ленты: список полос сверху вниз
+    "Триколор": [(245, 245, 245), (0, 57, 166), (213, 43, 30)],
+    "Георгиевская": [(20, 20, 20), (235, 130, 20), (20, 20, 20), (235, 130, 20), (20, 20, 20)],
 }
 INK_COLORS = {             # цвет риббона (краски)
     "Чёрный": (15, 15, 15),
@@ -174,6 +178,25 @@ def wreath_cross(d, cx, cy, h):
     ortho_cross(d, cx, cy, h * 0.6)
 
 
+def crescent(d, cx, cy, h):
+    """Полумесяц со звездой."""
+    r = h * 0.42
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=INK)
+    o = r * 0.32
+    r2 = r * 0.82
+    d.ellipse([cx - r2 + o, cy - r2 - o * 0.2, cx + r2 + o, cy + r2 - o * 0.2], fill=PAPER)
+    star(d, cx + r * 0.42, cy - r * 0.05, r * 0.32)
+
+
+def star(d, cx, cy, r, points=5):
+    pts = []
+    for i in range(points * 2):
+        rr = r if i % 2 == 0 else r * 0.4
+        a = -math.pi / 2 + i * math.pi / points
+        pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr))
+    d.polygon(pts, fill=INK)
+
+
 # --- дизайны -----------------------------------------------------------------
 def _canvas(rb):
     mm = rb.dpi / 25.4
@@ -294,6 +317,34 @@ def d_minimal(rb):
     return img
 
 
+def d_musulman(rb):
+    img, d, W, H = _canvas(rb)
+    for y, k in ((0.1, 0.006), (0.9, 0.006)):
+        d.line([0, H * y, W, H * y], fill=INK, width=_lw(H, k))
+    for x in (H * 0.65, W - H * 0.65):
+        crescent(d, x, H / 2, H * 0.7)
+    cl, cr, mw = _halves(W, H, H * 1.3)
+    f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.46)
+    for c, t in ((cl, rb.left), (cr, rb.right)):
+        draw_text(d, c, H / 2, t, f)
+    return img
+
+
+def d_voennaya(rb):
+    img, d, W, H = _canvas(rb)
+    for x in (H * 0.6, W - H * 0.6):
+        star(d, x, H * 0.52, H * 0.36)
+        r = H * 0.36
+        d.ellipse([x - r * 1.15, H * 0.52 - r * 1.15, x + r * 1.15, H * 0.52 + r * 1.15],
+                  outline=INK, width=_lw(H, 0.012))
+    cl, cr, mw = _halves(W, H, H * 1.3)
+    sp = H * 0.02
+    f = fit_pair(d, (rb.left, rb.right), "OldStandard-Bold.ttf", mw, H * 0.46, spacing=sp)
+    for c, t in ((cl, rb.left), (cr, rb.right)):
+        draw_text(d, c, H / 2, t, f, sp)
+    return img
+
+
 DESIGNS = {
     "Венок с крестом": d_venok,
     "Классика (церковный шрифт)": d_klassika,
@@ -302,6 +353,8 @@ DESIGNS = {
     "Орнамент": d_ornament,
     "Свеча": d_svecha,
     "Минимал (без символов)": d_minimal,
+    "Мусульманская (полумесяц)": d_musulman,
+    "Военная (звезда)": d_voennaya,
 }
 
 
@@ -311,7 +364,15 @@ def render(design, rb: Ribbon) -> Image.Image:
 
 
 def colorize(mask, ribbon="Белая", ink="Чёрный"):
-    bg = Image.new("RGB", mask.size, RIBBON_COLORS[ribbon])
+    col = RIBBON_COLORS[ribbon]
+    if isinstance(col, list):
+        bg = Image.new("RGB", mask.size)
+        d = ImageDraw.Draw(bg)
+        n = len(col)
+        for i, c in enumerate(col):
+            d.rectangle([0, mask.height * i / n, mask.width, mask.height * (i + 1) / n], fill=c)
+    else:
+        bg = Image.new("RGB", mask.size, col)
     fg = Image.new("RGB", mask.size, INK_COLORS[ink])
     return Image.composite(bg, fg, mask)
 
