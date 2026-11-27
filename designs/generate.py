@@ -4,9 +4,9 @@ import math, os
 import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 F = str(ROOT / "fonts") + "/"
-DPI = 300
+DPI = 203   # родное разрешение TSC TE200
 MM = DPI / 25.4
-W, H = int(1400 * MM), int(70 * MM)   # лента 1400 x 70 мм
+W, H = int(2000 * MM), int(100 * MM)   # лента 2000 x 100 мм (как в BarTender)
 OUT = str(ROOT / "designs" / "out")
 os.makedirs(OUT, exist_ok=True)
 
