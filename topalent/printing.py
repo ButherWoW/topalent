@@ -63,18 +63,25 @@ def print_driver(printer, design, rb: Ribbon, copies=1, flip=False):
     h = win32print.OpenPrinter(printer)
     try:
         devmode = win32print.GetPrinter(h, 2)["pDevMode"]
+        if devmode is None:
+            raise PrintError("Драйвер принтера не отдал настройки (DEVMODE)")
+        # размер бумаги в десятых долях миллиметра; ширина поперёк головки
+        devmode.PaperSize = 256  # DMPAPER_USER (произвольный)
+        devmode.PaperWidth = int(round(rb.width_mm * 10))
+        devmode.PaperLength = int(round(rb.length_mm * 10))
+        devmode.Orientation = win32con.DMORIENT_PORTRAIT
+        devmode.Copies = 1
+        devmode.Fields |= (win32con.DM_PAPERSIZE | win32con.DM_PAPERWIDTH |
+                           win32con.DM_PAPERLENGTH | win32con.DM_ORIENTATION)
+        # важно: дать драйверу «впитать» размер в свою приватную часть настроек,
+        # иначе драйвер TSC печатает по старому размеру этикетки (обрезает ленту)
+        try:
+            win32print.DocumentProperties(0, h, printer, devmode, devmode,
+                                          win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER)
+        except Exception:
+            pass
     finally:
         win32print.ClosePrinter(h)
-    if devmode is None:
-        raise PrintError("Драйвер принтера не отдал настройки (DEVMODE)")
-    # размер бумаги в десятых долях миллиметра; ширина поперёк головки
-    devmode.PaperSize = 256  # DMPAPER_USER (произвольный)
-    devmode.PaperWidth = int(round(rb.width_mm * 10))
-    devmode.PaperLength = int(round(rb.length_mm * 10))
-    devmode.Orientation = win32con.DMORIENT_PORTRAIT
-    devmode.Copies = 1
-    devmode.Fields |= (win32con.DM_PAPERSIZE | win32con.DM_PAPERWIDTH |
-                       win32con.DM_PAPERLENGTH | win32con.DM_ORIENTATION)
 
     hdc_raw = win32gui.CreateDC("WINSPOOL", printer, devmode)
     dc = win32ui.CreateDCFromHandle(hdc_raw)
@@ -84,6 +91,17 @@ def print_driver(printer, design, rb: Ribbon, copies=1, flip=False):
         ph = dc.GetDeviceCaps(win32con.PHYSICALHEIGHT)
         offx = dc.GetDeviceCaps(win32con.PHYSICALOFFSETX)
         offy = dc.GetDeviceCaps(win32con.PHYSICALOFFSETY)
+
+        dpi_y = dc.GetDeviceCaps(win32con.LOGPIXELSY)
+        got_w = pw / dpi_x * 25.4
+        got_l = ph / dpi_y * 25.4
+        long_side, short_side = max(got_w, got_l), min(got_w, got_l)
+        if long_side < rb.length_mm * 0.9:
+            raise PrintError(
+                f"Драйвер дал лист {short_side:.0f} × {long_side:.0f} мм вместо "
+                f"{rb.width_mm:g} × {rb.length_mm:g} мм — лента обрежется.\n"
+                "Выберите способ «Напрямую (TSPL)» или задайте размер "
+                f"{rb.width_mm:g} × {rb.length_mm:g} мм в «Настройках печати» драйвера.")
 
         img = _bitmap_for_feed(design, rb, dpi_x, flip)
         if (pw > ph) != (img.width > img.height):
